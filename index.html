@@ -577,6 +577,24 @@ if ('serviceWorker' in navigator) {
   .activity-min { font-size: 11px; color: var(--color-text-tertiary); white-space: nowrap; }
   .activity-del { background: none; border: none; cursor: pointer; color: var(--color-text-tertiary); font-size: 14px; padding: 4px; line-height: 1; }
   .activity-del:hover { color: #a32d2d; }
+  .activity-edit-btn { background: none; border: none; cursor: pointer; color: var(--color-text-tertiary); font-size: 14px; padding: 4px; line-height: 1; }
+  .activity-edit-btn:hover { color: var(--accent-solid); }
+  .activity-row .activity-text { cursor: pointer; }
+  .activity-row.editing { display: block; background: var(--color-background-secondary); border-radius: var(--border-radius-md); padding: 8px; margin: 4px 0; }
+  .activity-row.editing .activity-add { margin-top: 6px; }
+  .activity-row.editing .activity-add:first-child { margin-top: 0; }
+  .activity-edit-actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 6px; }
+  .activity-edit-actions button { border: 0.5px solid var(--color-border-secondary); border-radius: var(--border-radius-md); background: var(--color-background-primary); color: var(--color-text-primary); padding: 6px 12px; font-size: 13px; font-family: var(--font-sans); cursor: pointer; }
+  .activity-edit-actions button.primary { background: var(--accent-gradient); color: #fff; border-color: transparent; font-weight: 600; }
+  .activities-head-right { display: flex; align-items: center; gap: 8px; }
+  .activity-copy-btn { background: none; border: 0.5px solid var(--color-border-secondary); border-radius: 20px; padding: 3px 9px; font-size: 11.5px; font-weight: 500; color: var(--color-text-secondary); cursor: pointer; font-family: var(--font-sans); display: inline-flex; align-items: center; gap: 4px; }
+  .activity-copy-btn:hover { color: var(--accent-solid); border-color: var(--accent-solid); }
+  .activity-clip { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; padding: 8px 10px; border: 1px dashed var(--accent-solid); border-radius: var(--border-radius-md); background: rgba(33,88,176,0.06); font-size: 12.5px; }
+  .activity-clip-info { flex: 1; min-width: 0; color: var(--color-text-secondary); line-height: 1.35; }
+  .activity-clip-info b { color: var(--color-text-primary); }
+  .activity-clip-paste { border: none; border-radius: var(--border-radius-md); background: var(--accent-gradient); color: #fff; padding: 7px 11px; font-size: 13px; font-weight: 600; cursor: pointer; font-family: var(--font-sans); white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
+  .activity-clip-clear { background: none; border: none; cursor: pointer; color: var(--color-text-tertiary); font-size: 15px; padding: 4px; line-height: 1; }
+  .activity-clip-clear:hover { color: #a32d2d; }
   .activity-add { display: flex; gap: 6px; margin-top: 8px; }
   .activity-add select, .activity-add input {
     font-size: 14px; font-family: var(--font-sans); min-width: 0;
@@ -958,8 +976,12 @@ if ('serviceWorker' in navigator) {
     <div class="activities-box">
       <div class="activities-head">
         <span><i class="ti ti-music"></i> Attività della lezione</span>
-        <span class="activities-time" id="activities-time"></span>
+        <span class="activities-head-right">
+          <span class="activities-time" id="activities-time"></span>
+          <button type="button" class="activity-copy-btn" id="activity-copy-btn" onclick="copyActivities()" title="Copia tutte le attività di questa lezione per incollarle in un'altra"><i class="ti ti-copy"></i> Copia</button>
+        </span>
       </div>
+      <div id="activity-clip"></div>
       <div id="activities-list"></div>
       <div class="activity-add">
         <select id="activity-cat" aria-label="Tipo di attività"></select>
@@ -3025,6 +3047,7 @@ let currentLessonDisplayTime = null;
 
 function openLesson(s, date, origKey, displayTime) {
   currentLessonKey = origKey || (date.toDateString() + '_' + s.id);
+  editingActivityIndex = -1;
   currentLessonStudent = s;
   currentLessonDisplayTime = displayTime || s.time;
   const status = getStatus(currentLessonKey);
@@ -3101,10 +3124,26 @@ function renderLessonActivities() {
   } else {
     el.innerHTML = list.map((a, i) => {
       const cat = activityCat(a.c);
+      if (i === editingActivityIndex) {
+        return `<div class="activity-row editing">
+          <div class="activity-add">
+            <select id="act-edit-cat" aria-label="Tipo di attività">${ACTIVITY_CATS.map(c => `<option value="${c.id}"${c.id === cat.id ? ' selected' : ''}>${c.label}</option>`).join('')}</select>
+            <input type="number" id="act-edit-min" min="1" max="180" placeholder="min" aria-label="Minuti" value="${a.m || ''}">
+          </div>
+          <div class="activity-add">
+            <input type="text" id="act-edit-text" list="activity-suggestions" value="${escapeHtml(a.t)}" autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();saveActivityEdit();}else if(event.key==='Escape'){event.preventDefault();cancelActivityEdit();}">
+          </div>
+          <div class="activity-edit-actions">
+            <button type="button" onclick="cancelActivityEdit()">Annulla</button>
+            <button type="button" class="primary" onclick="saveActivityEdit()"><i class="ti ti-check"></i> Salva</button>
+          </div>
+        </div>`;
+      }
       return `<div class="activity-row">
         <span class="activity-dot" style="background:${cat.color}" title="${cat.label}"></span>
-        <span class="activity-text">${escapeHtml(a.t)}</span>
+        <span class="activity-text" onclick="editActivity(${i})" title="Tocca per modificare">${escapeHtml(a.t)}</span>
         ${a.m ? `<span class="activity-min">${a.m} min</span>` : ''}
+        <button type="button" class="activity-edit-btn" onclick="editActivity(${i})" title="Modifica" aria-label="Modifica attività"><i class="ti ti-pencil"></i></button>
         <button type="button" class="activity-del" onclick="removeActivity(${i})" title="Rimuovi" aria-label="Rimuovi attività"><i class="ti ti-x"></i></button>
       </div>`;
     }).join('');
@@ -3114,6 +3153,8 @@ function renderLessonActivities() {
   const tEl = document.getElementById('activities-time');
   tEl.textContent = total ? `${total} / ${dur} min` : '';
   tEl.classList.toggle('over', dur > 0 && total > dur);
+  document.getElementById('activity-copy-btn').style.display = list.length ? '' : 'none';
+  renderActivityClipboard();
   renderActivityPrevious();
   updateActivitySuggestions();
   onActivityInput();
@@ -3164,6 +3205,90 @@ function onActivityInput() {
   }
 }
 
+// ---- Modifica di una singola attività (anche dopo un "incolla") ----
+let editingActivityIndex = -1;
+function editActivity(i) {
+  editingActivityIndex = i;
+  renderLessonActivities();
+  const t = document.getElementById('act-edit-text');
+  if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
+}
+function cancelActivityEdit() {
+  editingActivityIndex = -1;
+  renderLessonActivities();
+}
+function saveActivityEdit() {
+  const list = activities[currentLessonKey];
+  const i = editingActivityIndex;
+  if (!list || !list[i]) { cancelActivityEdit(); return; }
+  const text = document.getElementById('act-edit-text').value.trim();
+  if (!text) { document.getElementById('act-edit-text').focus(); return; }
+  const item = { t: text, c: document.getElementById('act-edit-cat').value };
+  const mins = parseInt(document.getElementById('act-edit-min').value, 10);
+  if (mins > 0) item.m = mins;
+  list[i] = item;
+  editingActivityIndex = -1;
+  saveData();
+  renderLessonActivities();
+  renderCalendar();
+}
+
+// ---- Copia / incolla in blocco delle attività tra lezioni ----
+// Gli appunti restano disponibili finché non si chiudono con la ×, così lo
+// stesso blocco si può incollare nelle lezioni di più allievi, una dopo l'altra.
+let activityClipboard = (function() {
+  try { return JSON.parse(localStorage.getItem('cl_activity_clip') || 'null'); } catch (e) { return null; }
+})();
+function storeActivityClipboard() {
+  try {
+    if (activityClipboard) localStorage.setItem('cl_activity_clip', JSON.stringify(activityClipboard));
+    else localStorage.removeItem('cl_activity_clip');
+  } catch (e) {}
+}
+function copyActivities() {
+  const list = activities[currentLessonKey] || [];
+  if (!list.length || !currentLessonStudent) return;
+  activityClipboard = {
+    items: list.map(a => Object.assign({}, a)),
+    from: currentLessonStudent.name,
+    date: currentLessonDate ? fmtDateShort(currentLessonDate) : '',
+    key: currentLessonKey,
+  };
+  storeActivityClipboard();
+  renderActivityClipboard();
+  const btn = document.getElementById('activity-copy-btn');
+  btn.innerHTML = '<i class="ti ti-check"></i> Copiate';
+  setTimeout(() => { btn.innerHTML = '<i class="ti ti-copy"></i> Copia'; }, 1500);
+}
+function renderActivityClipboard() {
+  const el = document.getElementById('activity-clip');
+  const clip = activityClipboard;
+  if (!clip || !clip.items || !clip.items.length || clip.key === currentLessonKey) { el.innerHTML = ''; return; }
+  const n = clip.items.length;
+  const hasOwn = (activities[currentLessonKey] || []).length > 0;
+  el.innerHTML = `<div class="activity-clip">
+    <span class="activity-clip-info"><b>${n} ${n === 1 ? 'attività copiata' : 'attività copiate'}</b><br>da ${escapeHtml(clip.from)}${clip.date ? ' · ' + clip.date : ''}</span>
+    <button type="button" class="activity-clip-paste" onclick="pasteActivities()"><i class="ti ti-clipboard"></i> ${hasOwn ? 'Aggiungi' : 'Incolla'}</button>
+    <button type="button" class="activity-clip-clear" onclick="clearActivityClipboard()" title="Svuota appunti" aria-label="Svuota appunti"><i class="ti ti-x"></i></button>
+  </div>`;
+}
+function pasteActivities() {
+  const clip = activityClipboard;
+  if (!currentLessonKey || !clip || !clip.items || !clip.items.length) return;
+  const existing = activities[currentLessonKey] || [];
+  if (existing.length && !confirm(`Questa lezione ha già ${existing.length} attività. Aggiungere in coda quelle copiate?`)) return;
+  activities[currentLessonKey] = existing.concat(clip.items.map(a => Object.assign({}, a)));
+  editingActivityIndex = -1;
+  saveData();
+  renderLessonActivities();
+  renderCalendar();
+}
+function clearActivityClipboard() {
+  activityClipboard = null;
+  storeActivityClipboard();
+  renderActivityClipboard();
+}
+
 function addActivity() {
   if (!currentLessonKey) return;
   const input = document.getElementById('activity-text');
@@ -3185,6 +3310,8 @@ function removeActivity(i) {
   const list = activities[currentLessonKey];
   if (!list) return;
   list.splice(i, 1);
+  if (editingActivityIndex === i) editingActivityIndex = -1;
+  else if (editingActivityIndex > i) editingActivityIndex--;
   if (!list.length) delete activities[currentLessonKey];
   saveData();
   renderLessonActivities();

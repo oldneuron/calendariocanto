@@ -2377,10 +2377,9 @@ function renderHistory() {
     const badgeClass = status === 'cancelled' ? 'badge-cancelled' : status === 'makeup' ? 'badge-makeup' : 'badge-recovered';
     const badgeLabel = status === 'cancelled' ? 'Annullata' : status === 'makeup' ? 'Da recuperare' : 'Recuperata';
     let sub = '';
-    if (status === 'recovered' && !moved && isMinuteRecovered(key)) {
+    if (status === 'recovered' && isMinuteRecovered(key)) {
       sub = `<div class="history-sub">Recuperata con minuti aggiunti ad altre lezioni</div>`;
-    }
-    if (status === 'recovered' && moved) {
+    } else if (status === 'recovered' && moved) {
       const md = new Date(moved.date);
       sub = `<div class="history-sub">Recuperata il ${md.getDate()} ${months[md.getMonth()]} ${md.getFullYear()} · ${moved.time}</div>`;
     }
@@ -3393,10 +3392,15 @@ function renderDurationBox() {
 
   // Riepilogo minuti da recuperare per questo allievo
   const sum = document.getElementById('duration-summary');
-  if (stu && stu.owed > 0) {
-    sum.innerHTML = stu.remaining > 0
-      ? `Da recuperare per ${first}: <b>${stu.owed} min</b> · già aggiunti ${stu.given} · restano <b>${stu.remaining} min</b>`
-      : `Tutti i minuti persi da ${first} (${stu.owed}) sono stati recuperati ✓`;
+  if (stu && stu.remaining > 0) {
+    // Solo ciò che è ancora da recuperare: le lezioni perse non ancora coperte
+    // (il totale dell'anno resta nel riquadro dello storico).
+    const pending = Object.entries(cov.byKey)
+      .filter(([k, e]) => parseInt(k.split('_')[1]) === st.id && !e.done)
+      .map(([k, e]) => ({ d: new Date(k.split('_')[0]), left: e.owed - e.covered, part: e.covered > 0 }))
+      .sort((a, b) => a.d - b.d);
+    const list = pending.map(p => fmtDateShort(p.d) + (p.part && pending.length > 1 ? ` · ${p.left} min residui` : '')).join(', ');
+    sum.innerHTML = `Da recuperare per ${first}: <b>${stu.remaining} min</b>` + (list ? ` (${pending.length === 1 ? 'lezione del' : 'lezioni del'} ${list})` : '');
   } else {
     sum.textContent = `Nessun minuto da recuperare per ${first}.`;
   }
